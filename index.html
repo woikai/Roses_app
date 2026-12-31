@@ -21,13 +21,15 @@
       background: rgba(15, 20, 30, 0.82); border: 1px solid rgba(148, 163, 184, 0.25);
       border-radius: 999px; padding: 4px 10px; letter-spacing: 0.06em;
     }
+    button.pill { pointer-events: auto; cursor: pointer; color: inherit; font: inherit; }
+    button.pill[aria-pressed="true"] { border-color: #fb7185; color: #fda4af; }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
   <div class="topbar">
     <span class="pill">ascii_bouquet.py</span>
-    <span class="pill">LIVE 3D</span>
+    <button class="pill" id="music" type="button" aria-pressed="false">♪ Музыка</button>
   </div>
 <script>
 const tg = window.Telegram?.WebApp;
@@ -526,6 +528,81 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+// ---- Музыка: тихий вальс «музыкальной шкатулки», играется самим браузером, без файлов ----
+const musicBtn = document.getElementById("music");
+let audio, master, echo, timer, nextBar = 0, bar = 0, playing = false, muted = false;
+// такт: бас, два аккордовых звука, мелодия на три доли (номера MIDI, 0 — пауза)
+const WALTZ = [
+  [48, [64, 67], [76, 79, 84]], [45, [64, 69], [83, 0, 81]], [41, [65, 69], [81, 77, 81]], [43, [62, 67], [79, 0, 0]],
+  [48, [64, 67], [76, 79, 84]], [52, [64, 67], [88, 86, 84]], [41, [65, 69], [81, 84, 83]], [43, [62, 65], [79, 0, 74]],
+  [45, [60, 64], [76, 0, 81]], [40, [59, 64], [79, 0, 76]], [41, [60, 65], [77, 81, 84]], [48, [64, 67], [79, 0, 76]],
+  [50, [65, 69], [77, 0, 81]], [43, [62, 67], [79, 77, 74]], [48, [64, 67], [72, 0, 0]], [43, [62, 67], [0, 0, 74]]
+];
+const BEAT = 0.55;
+
+function note(midi, at, len, vol) {
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(vol, at + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + len);
+  gain.connect(master);
+  gain.connect(echo);
+  for (const [mult, type] of [[1, "sine"], [2, "triangle"]]) {
+    const osc = audio.createOscillator(), part = audio.createGain();
+    osc.type = type;
+    osc.frequency.value = 440 * Math.pow(2, (midi - 69) / 12) * mult;
+    part.gain.value = mult === 1 ? 1 : 0.12;
+    osc.connect(part).connect(gain);
+    osc.start(at);
+    osc.stop(at + len);
+  }
+}
+
+// ноты планируются чуть заранее, чтобы ритм не плавал
+function schedule() {
+  while (nextBar < audio.currentTime + 1.5) {
+    const [bass, chord, tune] = WALTZ[bar++ % WALTZ.length];
+    note(bass, nextBar, BEAT * 2.8, 0.16);
+    for (const beat of [1, 2]) for (const m of chord) note(m, nextBar + beat * BEAT, BEAT * 1.2, 0.035);
+    tune.forEach((m, i) => m && note(m, nextBar + i * BEAT, BEAT * 3, 0.12));
+    nextBar += BEAT * 3;
+  }
+}
+
+function setMusic(on) {
+  if (on === playing) return;
+  if (!audio) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    audio = new Ctx();
+  }
+  playing = on;
+  musicBtn.setAttribute("aria-pressed", on);
+  clearInterval(timer);
+  if (master) master.disconnect();
+  if (!on) return;
+  audio.resume();
+  master = audio.createGain();
+  master.gain.value = 0.7;
+  master.connect(audio.destination);
+  echo = audio.createDelay();
+  echo.delayTime.value = 0.33;
+  const fade = audio.createGain();
+  fade.gain.value = 0.28;
+  echo.connect(fade).connect(master);
+  fade.connect(echo);
+  nextBar = audio.currentTime + 0.1;
+  bar = 0;
+  schedule();
+  timer = setInterval(schedule, 300);
+}
+
+musicBtn.addEventListener("click", () => { muted = playing; setMusic(!playing); });
+// браузеры не дают играть без касания, поэтому включаем с первым касанием букета
+canvas.addEventListener("pointerup", () => { if (!muted) setMusic(true); });
+document.addEventListener("visibilitychange", () => {
+  if (audio && playing) document.hidden ? audio.suspend() : audio.resume();
+});
 </script>
 </body>
 </html>
