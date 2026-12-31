@@ -135,15 +135,58 @@ function leaf(base, tip, width) {
   }
 }
 
+// Орхидеи (фаленопсис) — только во втором букете
+const ORCHID = ["#8a5a86", "#b886b3", "#dcb4d8", "#f3d9f0", "#fdf0fb", "#ffffff"];
+const LIP = ["#5b0645", "#8c0a68", "#c0138c", "#e83fae", "#ff7ccb", "#ffc1e6"];
+const GOLD = ["#8a5a00", "#b97d00", "#e5a400", "#ffc928", "#ffe066", "#fff3b0"];
+
+function orchid(c, axis, R) {
+  // e2 — «вверх» цветка, e1 — вбок
+  const e2 = norm([0, 1, 0].map((q, i) => q - axis[i] * axis[1] + (i === 2 ? 0.01 : 0)));
+  const e1 = cross(e2, axis);
+  // лепесток: угол, длина, ширина, подъём, палитра, тон
+  const part = (deg, len, wide, lift, ramp, tone) => {
+    const a = deg * Math.PI / 180;
+    for (let v = 0.06; v <= 1.001; v += 0.05) {
+      for (let w = -1; w <= 1.001; w += 0.1) {
+        const half = wide * Math.pow(Math.sin(Math.PI * Math.min(0.96, v)), 0.6) * w;
+        const x = Math.cos(a) * len * v - Math.sin(a) * half;
+        const y = Math.sin(a) * len * v + Math.cos(a) * half;
+        const p = c.map((q, i) => q + R * (e1[i] * x + e2[i] * y + axis[i] * (lift + 0.12 * v * v)));
+        const edge = Math.abs(w) > 0.85 || v > 0.94;
+        const vein = Math.abs(w) < 0.06;
+        // тёмный контур и пурпурные прожилки у основания, чтобы лепестки читались
+        const blush = ramp === ORCHID && v < 0.55 && Math.abs(w) < 0.5;
+        add(p, axis, vein ? "|" : "@", blush ? LIP : ramp,
+            edge ? -2.6 : (blush ? 1.8 - v * 2 : tone + v * 1.2 - 0.9), true);
+        bouquet[bouquet.length - 1].only = 1;
+      }
+    }
+  };
+  for (const deg of [90, 222, 318]) part(deg, 1.15, 0.24, 0.3, ORCHID, -0.3);
+  for (const deg of [8, 172]) part(deg, 1.1, 0.48, 0.38, ORCHID, 0.5);
+  part(270, 0.66, 0.27, 0.52, LIP, 0.6);
+  part(235, 0.4, 0.13, 0.56, LIP, 0.2);
+  part(305, 0.4, 0.13, 0.56, LIP, 0.2);
+  part(270, 0.26, 0.14, 0.64, GOLD, 1.5);
+}
+
 const HUB = [0, 0.55, 0];
 const heads = 9;
+const ORCHID_SPOTS = [0, 4, 6, 7];
 for (let i = 0; i < heads; i++) {
   const t = i / (heads - 1);
   const tilt = Math.sqrt(t) * 1.28;
   const a = i * 2.39996;
   const axis = [Math.sin(tilt) * Math.cos(a), Math.cos(tilt), Math.sin(tilt) * Math.sin(a)];
   const c = HUB.map((q, k) => q + axis[k] * (k === 1 ? 0.95 : 1.12));
+  const start = bouquet.length;
   rose(c, axis, i === 0 ? 0.43 : 0.38, i === 0 ? RED : [PINK, RED, CREAM, RED][i % 4]);
+  // часть роз во втором букете заменяем орхидеями
+  if (ORCHID_SPOTS.includes(i)) {
+    for (const pt of bouquet.slice(start)) pt.only = 0;
+    orchid(c, axis, 0.44);
+  }
 }
 
 for (let i = 0; i < 11; i++) {
@@ -233,6 +276,23 @@ function resetPetal(p) {
   return p;
 }
 
+// Второй букет — та же форма в сиреневых тонах
+const VIOLET = ["#2e1065", "#4c1d95", "#6d28d9", "#8b5cf6", "#b79cfa", "#e4d9ff"];
+const PEACH = ["#7c2d12", "#b4491b", "#e06a2c", "#fb9250", "#ffbd8a", "#ffe6d0"];
+const BLUE = ["#1e2a6b", "#2b44a8", "#3f66d6", "#6691f2", "#9dbbff", "#dbe6ff"];
+const SECOND = new Map([[RED, VIOLET], [PINK, BLUE], [CREAM, PEACH], [SILK, PINK]]);
+
+// Где рисовать: в широком окне букеты стоят рядом, в узком — друг над другом
+let view;
+function layout() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const full = { ox: w * 0.5, oy: h * 0.52, unit: Math.min(w / 2.25, h / 2.6) };
+  const spots = w > h
+    ? [0.27, 0.73].map(k => ({ ox: w * k, oy: h * 0.52, unit: Math.min(w / 5, h / 2.6) }))
+    : [0.29, 0.75].map(k => ({ ox: w * 0.5, oy: h * k, unit: Math.min(w / 2.25, h / 4.9) }));
+  return { full, spots };
+}
+
 function project(x, y, z) {
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -242,11 +302,9 @@ function project(x, y, z) {
   const z2 = y * sp + z1 * cp;
   const dist = 4.6 / zoom;
   const s = dist / (dist + z2 + 2.4);
-  const w = window.innerWidth, h = window.innerHeight;
-  const unit = Math.min(w / 2.25, h / 2.6);
   return {
-    sx: Math.floor((w * 0.5 + x1 * s * unit) / CELL),
-    sy: Math.floor((h * 0.52 - (y1 - 0.12) * s * unit) / CELL),
+    sx: Math.floor((view.ox + x1 * s * view.unit) / CELL),
+    sy: Math.floor((view.oy - (y1 - 0.12) * s * view.unit) / CELL),
     z: z2
   };
 }
@@ -267,6 +325,10 @@ function frame(now) {
     if (z < zbuf[sy][sx]) { zbuf[sy][sx] = z; grid[sy][sx] = { ch, color }; }
   }
 
+  const { full, spots } = layout();
+  spots.forEach((spot, index) => {
+  view = spot;
+
   // Зелёная лужайка
   for (let gz = -1.4; gz <= 1.4; gz += 0.16) {
     for (let gx = -2.4; gx <= 2.4; gx += 0.16) {
@@ -282,6 +344,7 @@ function frame(now) {
   const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   const open = Math.max(0.05, Math.min(1, (ease - 0.25) / 0.75));
   for (const pt of bouquet) {
+    if (pt.only !== undefined && pt.only !== index) continue;
     const y = -1.26 + (pt.y + 1.26) * ease;
     const bloom = pt.bloom ? open : 1;
     const p = project(pt.x * bloom, y, pt.z * bloom);
@@ -292,13 +355,16 @@ function frame(now) {
     const flip = z2 > 0 ? -1 : 1;
     const light = Math.max(0, flip * (-0.45 * x1 + 0.6 * y1 - 0.66 * z2));
     const level = Math.max(0, Math.min(5, Math.round(1.1 + light * 2.2 + pt.tone)));
-    put(p.sx, p.sy, p.z, pt.ch, pt.ramp[level]);
+    const ramp = (index && SECOND.get(pt.ramp)) || pt.ramp;
+    put(p.sx, p.sy, p.z, pt.ch, ramp[level]);
   }
 
   // Лепестки падают на траву
   if (grow > 0.55) {
     for (const pet of petals) {
-      if (!pet.landed) {
+      if (index) {
+        // только рисуем
+      } else if (!pet.landed) {
         pet.y -= pet.vy * dt;
         pet.x += (pet.vx + Math.sin(elapsed * 2.4 + pet.phase) * 0.22) * dt;
         if (pet.y <= -1.23) { pet.y = -1.23; pet.landed = true; }
@@ -307,9 +373,12 @@ function frame(now) {
         if (pet.age > 5.0) resetPetal(pet);
       }
       const p = project(pet.x, pet.y, pet.z);
-      put(p.sx, p.sy, p.z - 0.05, pet.landed ? "." : ",", "#fda4af");
+      put(p.sx, p.sy, p.z - 0.05, pet.landed ? "." : ",", index ? "#c4b5fd" : "#fda4af");
     }
   }
+
+  });
+  view = full;
 
   // Анимированный снег
   for (const s of snow) {
