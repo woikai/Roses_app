@@ -21,20 +21,6 @@
       background: rgba(15, 20, 30, 0.82); border: 1px solid rgba(148, 163, 184, 0.25);
       border-radius: 999px; padding: 4px 10px; letter-spacing: 0.06em;
     }
-    .hud {
-      position: fixed; left: 10px; right: 10px; bottom: 12px;
-      display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center;
-      pointer-events: none; color: #cbd5e1; font-size: 12px;
-    }
-    .controls { display: flex; gap: 6px; pointer-events: auto; align-items: center; }
-    .btn, .inp {
-      background: rgba(15, 20, 30, 0.88); color: #f1f5f9;
-      border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 8px;
-      padding: 6px 10px; font-size: 12px; font-family: inherit;
-    }
-    .btn { cursor: pointer; }
-    .btn.primary { background: #e11d48; border-color: #fb7185; font-weight: 600; }
-    .inp { width: 165px; }
   </style>
 </head>
 <body>
@@ -43,15 +29,6 @@
     <span class="pill">ascii_bouquet.py</span>
     <span class="pill">LIVE 3D</span>
   </div>
-  <div class="hud">
-    <div class="controls">
-      <button class="btn" id="resetBtn">Сброс вида</button>
-      <input class="inp" id="caption" type="text" maxlength="120" placeholder="Подпись к открытке..." />
-      <button class="btn primary" id="sendBtn">В чат</button>
-    </div>
-    <span>Вращай · колесо/щипок — зум</span>
-  </div>
-
 <script>
 const tg = window.Telegram?.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
@@ -59,9 +36,9 @@ if (tg) { tg.ready(); tg.expand(); }
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
 
-const CELL = 7;
+const CELL = window.innerWidth < 600 ? 4 : 5;
 let cols = 100, rows = 70;
-let yaw = 0.55, pitch = -0.25, zoom = 1.05;
+let yaw = 0.55, pitch = -0.34, zoom = 1.05;
 let dragging = false, lx = 0, ly = 0;
 let pinDist = 0;
 const t0 = performance.now();
@@ -71,8 +48,8 @@ function resize() {
   canvas.width = Math.floor(window.innerWidth * dpr);
   canvas.height = Math.floor(window.innerHeight * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  cols = Math.max(40, Math.floor(window.innerWidth / CELL));
-  rows = Math.max(28, Math.floor(window.innerHeight / (CELL * 1.12)));
+  cols = Math.ceil(window.innerWidth / CELL);
+  rows = Math.ceil(window.innerHeight / CELL);
 }
 window.addEventListener("resize", resize);
 resize();
@@ -99,39 +76,134 @@ canvas.addEventListener("wheel", e => {
   e.preventDefault();
   zoom = Math.max(0.55, Math.min(2.2, zoom - e.deltaY * 0.001));
 }, { passive: false });
-document.getElementById("resetBtn").onclick = () => { yaw = 0.55; pitch = -0.25; zoom = 1.05; };
-
-// 11 скульптурных роз в полусфере + стебли + листья
-const roseCenters = [
-  [0, 1.45, 0],
-  [0, 1.15, 0.72], [0, 1.15, -0.72], [0.72, 1.15, 0], [-0.72, 1.15, 0],
-  [0.52, 0.92, 0.52], [-0.52, 0.92, 0.52], [0.52, 0.92, -0.52], [-0.52, 0.92, -0.52],
-  [0.98, 0.72, 0.18], [-0.98, 0.72, -0.18]
-];
-
-const RAMP = " .:-=+*#%@";
+// Букет: 13 роз куполом, листья, гипсофила, бумажная обёртка с бантом
 const bouquet = [];
+const add = (p, n, ch, ramp, tone, bloom) =>
+  bouquet.push({ x: p[0], y: p[1], z: p[2], n, ch, ramp, tone, bloom });
+const norm = v => { const l = Math.hypot(...v) || 1; return v.map(a => a / l); };
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const mix = (c, a, u, b, v, n, w) => c.map((q, i) => q + a[i]*u + b[i]*v + n[i]*w);
 
-// Стебли от лужайки (y = -1.25)
-for (const [cx, cy, cz] of roseCenters) {
-  for (let i = 0; i <= 28; i++) {
-    const t = i / 28;
-    const x = cx * (0.28 + 0.72 * t) + Math.sin(t * 7 + cx * 3) * 0.04;
-    const y = -1.25 + (cy + 1.25) * t;
-    const z = cz * (0.28 + 0.72 * t);
-    bouquet.push({ x, y, z, ch: t > 0.85 ? "Y" : "|", color: "#22c55e", kind: "stem" });
+const RED = ["#5c0a22", "#8f0f33", "#c31647", "#ee2f5d", "#ff7590", "#ffc2cf"];
+const PINK = ["#7a1f45", "#ab3466", "#d95589", "#f47fac", "#ffadca", "#ffe0ea"];
+const CREAM = ["#7c5a3c", "#a98660", "#cfae86", "#ead0ab", "#fbe8cc", "#fff7ea"];
+const LEAF = ["#0b3b22", "#11592f", "#17803d", "#22a652", "#55cf76", "#a6ecb4"];
+const PAPER = ["#5a4632", "#7d6347", "#a5855f", "#c9a97e", "#e6cca2", "#fbeacb"];
+const SILK = ["#8a6a12", "#b38a18", "#d9ac27", "#f2c94c", "#ffe08a", "#fff3c4"];
+const WHITE = ["#8d93a6", "#aab0c2", "#c8cede", "#e2e8f0", "#f8fafc", "#ffffff"];
+
+// Один цветок: чашечка из колец лепестков, смотрит вдоль axis
+function rose(c, axis, R, ramp) {
+  const e1 = norm(cross(axis, Math.abs(axis[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1]));
+  const e2 = cross(axis, e1);
+  // [кол-во лепестков, радиус, высота, раскрытие, тон]
+  const rings = [[3, 0.22, 0.56, 0.0, 0], [4, 0.42, 0.50, 0.05, 0.6], [5, 0.64, 0.40, 0.14, 0.2],
+                 [6, 0.84, 0.28, 0.24, 1.0], [7, 1.0, 0.12, 0.34, 0.5]];
+  rings.forEach(([count, rad, high, open, tone], k) => {
+    for (let j = 0; j < count; j++) {
+      const a0 = (j / count) * Math.PI * 2 + k * 2.4;
+      for (let v = 0.2; v <= 1.001; v += 0.1) {
+        for (let w = -1; w <= 1.001; w += 0.125) {
+          const a = a0 + w * (Math.PI / count) * 1.15;
+          const rr = R * rad * (0.35 + 0.65 * Math.sin(v * Math.PI / 2) + open * v ** 4) * (1 + 0.17 * w * v);
+          const h = R * (high * v * (1 - 0.4 * w * w) - open * 0.5 * v ** 5);
+          const dir = e1.map((q, i) => q * Math.cos(a) + e2[i] * Math.sin(a));
+          const p = c.map((q, i) => q + dir[i] * rr + axis[i] * h);
+          const n = norm(axis.map((q, i) => q * (1 - v * 0.55) + dir[i] * (0.25 + v * 0.6)));
+          const rim = v > 0.95;
+          const seam = Math.abs(w) > 0.85;
+          add(p, n, rim ? "@" : "#", ramp,
+              rim ? 2.2 : (seam ? -2.5 : v * 2.4 - 2.6 + tone * 0.3), true);
+        }
+      }
+    }
+  });
+}
+
+function leaf(base, tip, width) {
+  const d = tip.map((q, i) => q - base[i]);
+  const side = norm(cross(d, [0, 1, 0]));
+  const n = norm(cross(side, d));
+  for (let v = 0; v <= 1.001; v += 0.04) {
+    for (let w = -1; w <= 1.001; w += 0.2) {
+      const half = width * Math.sin(Math.PI * Math.min(0.98, v)) * w;
+      const p = base.map((q, i) => q + d[i] * v + side[i] * half);
+      p[1] -= 0.16 * v * v;
+      const vein = Math.abs(w) < 0.1;
+      add(p, n, vein ? "|" : "%", LEAF, vein ? 1.5 : 0, true);
+    }
   }
-  // Плотные лепестки каждой розы
-  for (let i = 0; i < 220; i++) {
-    const u = (i / 220) * Math.PI * 2 * 5;
-    const r = 0.42 * Math.sqrt(i / 220);
-    const petalWave = Math.sin(u * 3) * 0.09;
-    const x = cx + Math.cos(u) * r;
-    const z = cz + Math.sin(u) * r;
-    const y = cy + (0.22 - r * 0.45) + petalWave;
-    const shade = Math.min(RAMP.length - 1, Math.floor(3 + (i % 7)));
-    const colors = ["#fb7185", "#f43f5e", "#fda4af", "#e11d48"];
-    bouquet.push({ x, y, z, ch: RAMP[shade], color: colors[i % colors.length], kind: "rose" });
+}
+
+const HUB = [0, 0.55, 0];
+const heads = 9;
+for (let i = 0; i < heads; i++) {
+  const t = i / (heads - 1);
+  const tilt = Math.sqrt(t) * 1.28;
+  const a = i * 2.39996;
+  const axis = [Math.sin(tilt) * Math.cos(a), Math.cos(tilt), Math.sin(tilt) * Math.sin(a)];
+  const c = HUB.map((q, k) => q + axis[k] * (k === 1 ? 0.95 : 1.12));
+  rose(c, axis, i === 0 ? 0.43 : 0.38, i === 0 ? RED : [PINK, RED, CREAM, RED][i % 4]);
+}
+
+for (let i = 0; i < 11; i++) {
+  const a = (i / 11) * Math.PI * 2 + 0.3;
+  leaf([Math.cos(a) * 0.55, 0.6, Math.sin(a) * 0.55],
+       [Math.cos(a) * 1.45, 0.5 + (i % 3) * 0.12, Math.sin(a) * 1.45], 0.17);
+}
+
+// Гипсофила между розами
+for (let i = 0; i < 120; i++) {
+  const tilt = Math.sqrt((i + 0.5) / 260) * 1.45;
+  const a = i * 2.39996 + 1.1;
+  const n = [Math.sin(tilt) * Math.cos(a), Math.cos(tilt), Math.sin(tilt) * Math.sin(a)];
+  const r = 1.08 + (i % 5) * 0.055;
+  add(HUB.map((q, k) => q + n[k] * r), n, i % 3 ? "*" : "o", WHITE, 0.5, true);
+}
+
+// Обёртка: конус с волнистым краем и складками
+for (let v = 0; v <= 1.001; v += 0.03) {
+  for (let k = 0; k < 190; k++) {
+    const a = (k / 190) * Math.PI * 2;
+    const r = 0.17 + 0.86 * Math.pow(v, 1.15);
+    const top = 0.82 + Math.sin(a * 7) * 0.11;
+    const y = -0.82 + (top + 0.82) * v;
+    const fold = Math.sin(a * 14 + v * 3);
+    const n = norm([Math.cos(a), -0.45, Math.sin(a)]);
+    add([Math.cos(a) * r, y, Math.sin(a) * r], n,
+        v > 0.96 ? "~" : (fold > 0.82 ? "/" : ":"), PAPER,
+        v > 0.96 ? 1.6 : (fold > 0.82 ? 1 : fold * 0.4), false);
+  }
+}
+
+// Лента и бант
+for (let k = 0; k < 240; k++) {
+  const a = (k / 240) * Math.PI * 2;
+  for (const y of [-0.42, -0.37, -0.32]) {
+    const r = 0.17 + 0.86 * Math.pow((y + 0.82) / 1.64, 1.15) + 0.035;
+    add([Math.cos(a) * r, y, Math.sin(a) * r], norm([Math.cos(a), 0, Math.sin(a)]), "=", SILK, 0.6, false);
+  }
+}
+for (const side of [-1, 1]) {
+  for (let k = 0; k <= 90; k++) {
+    const t = (k / 90) * Math.PI * 2;
+    const loop = (1 - Math.cos(t)) / 2;
+    for (const d of [0, 0.035]) {
+      add([side * loop * (0.34 - d), -0.37 + Math.sin(t) * (0.11 - d), -0.6 - d], [0, 0, -1], "@", SILK, 0.8, false);
+      const q = k / 90;
+      add([side * (0.04 + q * 0.22 + d), -0.4 - q * 0.42, -0.6 - q * 0.02], [0, 0, -1], "#", SILK, 0.2, false);
+    }
+  }
+}
+
+// Стебли от лужайки (y = -1.25) под обёрткой
+for (let i = 0; i < 9; i++) {
+  const a = i * 2.39996;
+  for (let j = 0; j <= 20; j++) {
+    const t = j / 20;
+    const r = 0.22 - t * 0.14;
+    add([Math.cos(a) * r, -1.25 + t * 0.45, Math.sin(a) * r],
+        [Math.cos(a), 0, Math.sin(a)], "|", LEAF, 0.4, false);
   }
 }
 
@@ -148,10 +220,11 @@ const snow = Array.from({ length: 190 }, () => ({
 // Лепестки, падающие с букета на траву
 const petals = Array.from({ length: 42 }, () => resetPetal({}));
 function resetPetal(p) {
-  const src = roseCenters[Math.floor(Math.random() * roseCenters.length)];
-  p.x = src[0] + (Math.random() - 0.5) * 0.55;
-  p.y = src[1] + Math.random() * 0.25;
-  p.z = src[2] + (Math.random() - 0.5) * 0.55;
+  const a = Math.random() * Math.PI * 2;
+  const r = 0.4 + Math.random() * 0.95;
+  p.x = Math.cos(a) * r;
+  p.y = 0.8 + Math.random() * 0.6;
+  p.z = Math.sin(a) * r;
   p.vy = 0.32 + Math.random() * 0.35;
   p.vx = (Math.random() - 0.5) * 0.35;
   p.phase = Math.random() * Math.PI * 2;
@@ -169,9 +242,11 @@ function project(x, y, z) {
   const z2 = y * sp + z1 * cp;
   const dist = 4.6 / zoom;
   const s = dist / (dist + z2 + 2.4);
+  const w = window.innerWidth, h = window.innerHeight;
+  const unit = Math.min(w / 2.25, h / 2.6);
   return {
-    sx: Math.floor(cols * 0.5 + x1 * s * cols * 0.26),
-    sy: Math.floor(rows * 0.58 - y1 * s * rows * 0.36),
+    sx: Math.floor((w * 0.5 + x1 * s * unit) / CELL),
+    sy: Math.floor((h * 0.52 - (y1 - 0.12) * s * unit) / CELL),
     z: z2
   };
 }
@@ -193,9 +268,9 @@ function frame(now) {
   }
 
   // Зелёная лужайка
-  for (let gz = -1.7; gz <= 1.7; gz += 0.16) {
+  for (let gz = -1.4; gz <= 1.4; gz += 0.16) {
     for (let gx = -2.4; gx <= 2.4; gx += 0.16) {
-      if (gx * gx + gz * gz > 5.4) continue;
+      if (gx * gx + gz * gz * 2.6 > 4.4) continue;
       const wave = Math.sin(gx * 11 + elapsed * 1.4) * 0.03;
       const p = project(gx, -1.26 + wave, gz);
       const ch = (Math.abs(Math.sin(gx * 29 + gz * 17)) > 0.5) ? '"' : ",";
@@ -203,12 +278,21 @@ function frame(now) {
     }
   }
 
-  // Букет появляется с лужайки
+  // Букет появляется с лужайки; свет сверху-слева от зрителя
+  const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const open = Math.max(0.05, Math.min(1, (ease - 0.25) / 0.75));
   for (const pt of bouquet) {
     const y = -1.26 + (pt.y + 1.26) * ease;
-    const bloom = pt.kind === "rose" ? Math.max(0.05, Math.min(1, (ease - 0.25) / 0.75)) : 1;
+    const bloom = pt.bloom ? open : 1;
     const p = project(pt.x * bloom, y, pt.z * bloom);
-    put(p.sx, p.sy, p.z, pt.ch, pt.color);
+    const [nx, ny, nz] = pt.n;
+    const x1 = nx * cyw - nz * syw, z1 = nx * syw + nz * cyw;
+    const y1 = ny * cp - z1 * sp, z2 = ny * sp + z1 * cp;
+    // обе стороны лепестка освещаются одинаково
+    const flip = z2 > 0 ? -1 : 1;
+    const light = Math.max(0, flip * (-0.45 * x1 + 0.6 * y1 - 0.66 * z2));
+    const level = Math.max(0, Math.min(5, Math.round(1.1 + light * 2.2 + pt.tone)));
+    put(p.sx, p.sy, p.z, pt.ch, pt.ramp[level]);
   }
 
   // Лепестки падают на траву
@@ -237,30 +321,19 @@ function frame(now) {
   }
 
   ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-  ctx.font = `${CELL}px ui-monospace, monospace`;
+  ctx.font = `bold ${CELL + 3}px ui-monospace, monospace`;
   ctx.textBaseline = "top";
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const cell = grid[r][c];
       if (!cell) continue;
       ctx.fillStyle = cell.color;
-      ctx.fillText(cell.ch, c * CELL, r * CELL * 1.12);
+      ctx.fillText(cell.ch, c * CELL, r * CELL);
     }
   }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-
-// Отправка открытки в чат с ботом через WebApp.sendData
-document.getElementById("sendBtn").onclick = () => {
-  const caption = document.getElementById("caption").value.trim() || "С любовью и снегопадом из букета 🌸";
-  const payload = JSON.stringify({ caption, yaw: +yaw.toFixed(2), pitch: +pitch.toFixed(2) });
-  if (tg?.initData) {
-    tg.sendData(payload);
-  } else {
-    alert("Откройте через кнопку бота в Telegram. Данные: " + payload);
-  }
-};
 </script>
 </body>
 </html>
